@@ -1,0 +1,484 @@
+{
+  "info": {
+    "name": "SecureOps API - Production",
+    "description": "API Testing Collection for Production VPS Environment",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "description": "Check if API is running"
+      },
+      "response": []
+    },
+    {
+      "name": "2. Get Test Token (CTV)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// Save token to environment variable",
+              "if (pm.response.code === 200) {",
+              "    let responseData = pm.response.json();",
+              "    if (responseData.data && responseData.data.token) {",
+              "        pm.environment.set('auth_token', responseData.data.token);",
+              "        console.log('Token saved:', responseData.data.token.substring(0, 20) + '...');",
+              "    }",
+              "}",
+              "",
+              "// Test assertion",
+              "pm.test('Token generated successfully', function () {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.json().success).to.equal(true);",
+              "    pm.expect(pm.response.json().data.token).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer test",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/auth/test-token?role=CTV",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "test-token"
+          ],
+          "query": [
+            {
+              "key": "role",
+              "value": "CTV"
+            }
+          ]
+        },
+        "description": "Generate JWT token for CTV role"
+      },
+      "response": []
+    },
+    {
+      "name": "3. Get Test Token (L2)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    let responseData = pm.response.json();",
+              "    if (responseData.data && responseData.data.token) {",
+              "        pm.environment.set('auth_token', responseData.data.token);",
+              "    }",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer test",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/auth/test-token?role=L2",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "test-token"
+          ],
+          "query": [
+            {
+              "key": "role",
+              "value": "L2"
+            }
+          ]
+        },
+        "description": "Generate JWT token for L2 role"
+      },
+      "response": []
+    },
+    {
+      "name": "4. Get Test Token (ADMIN)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    let responseData = pm.response.json();",
+              "    if (responseData.data && responseData.data.token) {",
+              "        pm.environment.set('auth_token', responseData.data.token);",
+              "    }",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer test",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/auth/test-token?role=ADMIN",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "test-token"
+          ],
+          "query": [
+            {
+              "key": "role",
+              "value": "ADMIN"
+            }
+          ]
+        },
+        "description": "Generate JWT token for ADMIN role"
+      },
+      "response": []
+    },
+    {
+      "name": "TASKS API",
+      "item": [
+        {
+          "name": "5. List My Tasks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Tasks list retrieved', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().success).to.equal(true);",
+                  "    pm.expect(pm.response.json().data).to.be.an('array');",
+                  "});",
+                  "",
+                  "// Save first task ID if available",
+                  "let tasks = pm.response.json().data;",
+                  "if (tasks && tasks.length > 0) {",
+                  "    pm.environment.set('task_id', tasks[0].taskId);",
+                  "    console.log('Task ID saved:', tasks[0].taskId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/my/tasks?page=1&pageSize=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "my",
+                "tasks"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get list of all tasks assigned to current user"
+          },
+          "response": []
+        },
+        {
+          "name": "6. Get Task Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tasks/{{task_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tasks",
+                "{{task_id}}"
+              ]
+            },
+            "description": "Get detailed information about a specific task"
+          },
+          "response": []
+        },
+        {
+          "name": "7. Mark Updates as Seen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tasks/{{task_id}}/actions/mark-updates-seen",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tasks",
+                "{{task_id}}",
+                "actions",
+                "mark-updates-seen"
+              ]
+            },
+            "description": "Mark task updates as seen"
+          },
+          "response": []
+        },
+        {
+          "name": "8. Update Task Assessment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assessment\": \"COMPLETED\",\n  \"notes\": \"Task assessment updated\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tasks/{{task_id}}/assessment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tasks",
+                "{{task_id}}",
+                "assessment"
+              ]
+            },
+            "description": "Update task assessment status"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "EVIDENCE API",
+      "item": [
+        {
+          "name": "9. List Task Evidences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "let evidences = pm.response.json().data;",
+                  "if (evidences && evidences.length > 0) {",
+                  "    pm.environment.set('evidence_id', evidences[0].evidenceId);",
+                  "    console.log('Evidence ID saved:', evidences[0].evidenceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tasks/{{task_id}}/evidences?page=1&pageSize=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tasks",
+                "{{task_id}}",
+                "evidences"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get list of evidences for a task"
+          },
+          "response": []
+        },
+        {
+          "name": "10. Get Evidence Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/evidences/{{evidence_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evidences",
+                "{{evidence_id}}"
+              ]
+            },
+            "description": "Get detailed information about an evidence file"
+          },
+          "response": []
+        },
+        {
+          "name": "11. Upload Evidence File",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tasks/{{task_id}}/evidences/upload",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tasks",
+                "{{task_id}}",
+                "evidences",
+                "upload"
+              ]
+            },
+            "description": "Upload an evidence file for a task. Select a file in the 'file' field before sending."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://103.97.133.88",
+      "type": "string"
+    },
+    {
+      "key": "auth_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "task_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "evidence_id",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
