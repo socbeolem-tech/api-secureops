@@ -6,7 +6,7 @@ POST /api/v1/tasks/{taskId}/actions/mark-updates-seen - Mark seen
 PUT /api/v1/tasks/{taskId}/assessment - Update assessment
 """
 from flask import Blueprint, request, jsonify
-from models import db, Task, System, User
+from models import db, Task, System, User, TaskType, TaskEvidence, Evidence, Customer
 from auth import token_required, permission_required, check_system_access
 from utils import (
     success_response, error_response, list_response,

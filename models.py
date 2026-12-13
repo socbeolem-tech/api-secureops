@@ -201,33 +201,36 @@ class Task(db.Model):
 
 
 class Evidence(db.Model):
-    """Evidence model - represents proof/findings attached to a task"""
-    __tablename__ = 'evidences'
+    """Evidence model - represents proof/findings collected for investigation"""
+    __tablename__ = 'evidence'  # Changed from 'evidences'
     
     # Primary Key
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     
-    # Foreign Key
-    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False, index=True)
+    # Context (many-to-many with tasks via task_evidence table)
+    system_id = db.Column(db.String(36), db.ForeignKey('systems.id'), nullable=False, index=True)
+    
+    # Evidence Type (FK to evidence_types table)
+    evidence_type_id = db.Column(db.String(36), db.ForeignKey('evidence_types.id'), nullable=False, index=True)
     
     # Evidence Content
     content = db.Column(db.Text)
-    evidence_type = db.Column(db.String(100))  # log, screenshot, file, network_capture, etc
     
-    # File Metadata (P0-05: Upload mechanism)
-    file_name = db.Column(db.String(255))
+    # File Metadata
+    display_name = db.Column(db.String(255))  # Changed from file_name
     file_path = db.Column(db.String(1024))  # Local path or S3 key
     file_size_bytes = db.Column(db.Integer)
     mime_type = db.Column(db.String(100))
-    sha256_hash = db.Column(db.String(64), index=True)  # For integrity verification
+    sha256_checksum = db.Column(db.String(64), index=True)  # Changed from sha256_hash
     
-    # Upload Session Tracking
-    upload_id = db.Column(db.String(36), index=True)  # Temporary session ID
-    upload_verified = db.Column(db.Boolean, default=False)
+    # Source/Provenance
+    l1_work_item_id = db.Column(db.String(36), db.ForeignKey('l1_work_items.id'), nullable=True)  # Changed from l1_work_id
+    source = db.Column(db.String(50), default='manual')  # manual, l1_work_item, sync_run, api
     
-    # Source/Provenance (who/what created this evidence)
-    l1_work_id = db.Column(db.String(36), db.ForeignKey('l1_works.id'), nullable=True)
-    source = db.Column(db.String(50), default='manual')  # manual, l1_work, api, import
+    # Optional Context
+    component_id = db.Column(db.String(36), db.ForeignKey('system_components.id'), nullable=True)
+    collected_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    sync_run_id = db.Column(db.String(36), db.ForeignKey('sync_runs.id'), nullable=True)
     
     # Audit
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
@@ -236,143 +239,28 @@ class Evidence(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'taskId': self.task_id,
+            'systemId': self.system_id,
+            'evidenceTypeId': self.evidence_type_id,
             'content': self.content,
-            'evidenceType': self.evidence_type,
-            'fileName': self.file_name,
+            'displayName': self.display_name,
             'fileSizeBytes': self.file_size_bytes,
             'mimeType': self.mime_type,
-            'sha256Hash': self.sha256_hash,
+            'sha256Checksum': self.sha256_checksum,
             'source': self.source,
             'createdAt': self.created_at.isoformat() if self.created_at else None
         }
 
 
 # ============================================================================
-# EVIDENCE UPLOAD SESSION (P0-05: Temporary upload management)
+# EVIDENCE UPLOAD SESSION - REMOVED (No longer used in normalized schema)
 # ============================================================================
-
-class EvidenceUploadSession(db.Model):
-    """Temporary session for file uploads before finalization"""
-    __tablename__ = 'evidence_upload_sessions'
-    
-    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    
-    # Context
-    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False, index=True)
-    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
-    
-    # Upload Tracking
-    upload_state = db.Column(
-        db.String(50),
-        default='ISSUED',
-        nullable=False
-    )  # ISSUED, UPLOADING, UPLOADED, VERIFIED, CONSUMED, EXPIRED, REJECTED
-    
-    # Upload Target & Credentials (temporary, scoped)
-    upload_target = db.Column(db.String(1024))  # Temporary URL or S3 presigned URL
-    required_headers = db.Column(db.JSON)  # Headers client must send (auth tokens, etc)
-    
-    # File Verification (server-validated)
-    sha256_hash = db.Column(db.String(64))
-    expected_size_bytes = db.Column(db.Integer)
-    actual_size_bytes = db.Column(db.Integer)
-    
-    # TTL & Expiration (P0-05: temporary session)
-    expires_at = db.Column(db.DateTime, default=lambda: datetime.utcnow() + timedelta(hours=24))
-    verified_at = db.Column(db.DateTime)
-    consumed_at = db.Column(db.DateTime)
-    
-    # Audit
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    def is_expired(self):
-        return datetime.utcnow() > self.expires_at
-    
-    def to_dict(self):
-        return {
-            'uploadId': self.id,
-            'uploadState': self.upload_state,
-            'uploadTarget': self.upload_target,
-            'expectedSizeBytes': self.expected_size_bytes,
-            'actualSizeBytes': self.actual_size_bytes,
-            'sha256Hash': self.sha256_hash,
-            'expiresAt': self.expires_at.isoformat() if self.expires_at else None,
-            'verifiedAt': self.verified_at.isoformat() if self.verified_at else None,
-            'createdAt': self.created_at.isoformat() if self.created_at else None
-        }
-
+# Class EvidenceUploadSession removed - upload mechanism changed in new schema
 
 # ============================================================================
-# INVESTIGATION MODELS
+# INVESTIGATION MODELS - REPLACED
 # ============================================================================
-
-class Investigation(db.Model):
-    """Investigation model - represents analysis/investigation context"""
-    __tablename__ = 'investigations'
-    
-    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    
-    # Context
-    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False, index=True)
-    investigator_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=True)
-    
-    # Investigation State
-    status = db.Column(db.String(50), default='open')  # open, in_progress, closed, archived
-    title = db.Column(db.String(255))
-    notes = db.Column(db.Text)
-    
-    # Relationships
-    checks = db.relationship('InvestigationCheck', backref='investigation', lazy=True, cascade='all, delete-orphan')
-    excerpts = db.relationship('EvidenceExcerpt', backref='investigation', lazy=True, cascade='all, delete-orphan')
-    
-    # Audit
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'task_id': self.task_id,
-            'status': self.status,
-            'title': self.title,
-            'investigator_id': self.investigator_id,
-            'created_at': self.created_at.isoformat() if self.created_at else None
-        }
-
-
-class InvestigationCheck(db.Model):
-    """Investigation Check - specific check/verification within investigation"""
-    __tablename__ = 'investigation_checks'
-    
-    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    
-    # Context
-    investigation_id = db.Column(db.String(36), db.ForeignKey('investigations.id'), nullable=False, index=True)
-    
-    # Check Details
-    title = db.Column(db.String(255))
-    description = db.Column(db.Text)
-    check_type = db.Column(db.String(100))  # system_health, network_analysis, log_review, etc
-    
-    # Result
-    result = db.Column(db.String(50), default='pending')  # pending, pass, fail, inconclusive
-    result_notes = db.Column(db.Text)
-    
-    # Audit
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'investigation_id': self.investigation_id,
-            'title': self.title,
-            'check_type': self.check_type,
-            'result': self.result,
-            'created_at': self.created_at.isoformat() if self.created_at else None
-        }
+# Class Investigation removed - replaced by EventChain, ObservedEvent, AssessmentEvent
+# Class InvestigationCheck kept but needs schema update
 
 
 class EvidenceExcerpt(db.Model):
@@ -381,17 +269,20 @@ class EvidenceExcerpt(db.Model):
     
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     
-    # Context
-    investigation_id = db.Column(db.String(36), db.ForeignKey('investigations.id'), nullable=False, index=True)
-    evidence_id = db.Column(db.String(36), db.ForeignKey('evidences.id'), nullable=False)
+    # Composite FK to task_evidence (task_id, evidence_id)
+    task_id = db.Column(db.String(36), nullable=False, index=True)
+    evidence_id = db.Column(db.String(36), nullable=False, index=True)
     
-    # Excerpt
-    excerpt_text = db.Column(db.Text, nullable=False)
-    excerpt_type = db.Column(db.String(100))  # quote, highlight, summary, etc
+    # Automatic generation flag
+    is_automatic = db.Column(db.Integer, nullable=True)  # NULL or value > 0
     
-    # Context Reference
-    line_start = db.Column(db.Integer)
-    line_end = db.Column(db.Integer)
+    # Line reference (for text-based evidence)
+    from_line = db.Column(db.Integer, nullable=True)  # Changed from line_start
+    to_line = db.Column(db.Integer, nullable=True)    # Changed from line_end
+    
+    # Time reference (for time-series evidence)
+    from_at = db.Column(db.DateTime, nullable=True)
+    to_at = db.Column(db.DateTime, nullable=True)
     
     # Audit
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -399,10 +290,14 @@ class EvidenceExcerpt(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'evidence_id': self.evidence_id,
-            'excerpt_text': self.excerpt_text,
-            'excerpt_type': self.excerpt_type,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'taskId': self.task_id,
+            'evidenceId': self.evidence_id,
+            'isAutomatic': self.is_automatic,
+            'fromLine': self.from_line,
+            'toLine': self.to_line,
+            'fromAt': self.from_at.isoformat() if self.from_at else None,
+            'toAt': self.to_at.isoformat() if self.to_at else None,
+            'createdAt': self.created_at.isoformat() if self.created_at else None
         }
 
 
@@ -410,29 +305,21 @@ class EvidenceExcerpt(db.Model):
 # L1 WORK MODELS (Level 1 Work Requests)
 # ============================================================================
 
-class L1Work(db.Model):
-    """L1 Work - represents work to be done at system level"""
-    __tablename__ = 'l1_works'
+class L1WorkItem(db.Model):
+    """L1 Work Item - represents work to be done at system level"""
+    __tablename__ = 'l1_work_items'  # Changed from 'l1_works'
     
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     
     # Context
     task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False, index=True)
-    created_by_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)  # Changed from created_by_id
     
     # Work Details
     title = db.Column(db.String(255), nullable=False)
-    request_content = db.Column(db.Text, nullable=False)
     
     # Status
     status = db.Column(db.String(50), default='pending')  # pending, assigned, in_progress, completed, cancelled
-    
-    # Originating Context
-    originating_context = db.Column(db.JSON)  # Task/Investigation context that sparked this L1 work
-    
-    # AI Origin Flag
-    generated_by_ai = db.Column(db.Boolean, default=False)
-    ai_draft_id = db.Column(db.String(36))  # Reference to AI draft if came from AI suggestion
     
     # Audit
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -441,10 +328,10 @@ class L1Work(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'task_id': self.task_id,
+            'taskId': self.task_id,
             'title': self.title,
             'status': self.status,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'createdAt': self.created_at.isoformat() if self.created_at else None
         }
 
 
@@ -452,9 +339,9 @@ class L1Work(db.Model):
 # KNOWLEDGE MODELS
 # ============================================================================
 
-class Knowledge(db.Model):
+class SystemKnowledge(db.Model):
     """Knowledge base item - reusable information/procedures"""
-    __tablename__ = 'knowledge'
+    __tablename__ = 'system_knowledge'  # Changed from 'knowledge'
     
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     
@@ -492,12 +379,12 @@ class Knowledge(db.Model):
 
 
 class KnowledgeSource(db.Model):
-    """Source reference for Knowledge items"""
+    """Source reference for SystemKnowledge items"""
     __tablename__ = 'knowledge_sources'
     
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     
-    knowledge_id = db.Column(db.String(36), db.ForeignKey('knowledge.id'), nullable=False)
+    knowledge_id = db.Column(db.String(36), db.ForeignKey('system_knowledge.id'), nullable=False)  # Updated FK
     
     # Source Info
     source_type = db.Column(db.String(100))  # documentation, blog, tool, system, observation
@@ -515,10 +402,6 @@ class KnowledgeSource(db.Model):
             'title': self.title
         }
 
-
-# ============================================================================
-# IDEMPOTENCY & AUDIT MODELS
-# ============================================================================
 
 class IdempotencyKey(db.Model):
     """Store idempotency keys to prevent duplicate operations (DEC-06)"""
@@ -576,4 +459,336 @@ class AuditLog(db.Model):
             'resource_id': self.resource_id,
             'status_code': self.status_code,
             'created_at': self.created_at.isoformat() if self.created_at else None
+        }
+
+
+# ============================================================================
+# NEW NORMALIZED SCHEMA MODELS
+# ============================================================================
+
+class Customer(db.Model):
+    """Customer/Bank model"""
+    __tablename__ = 'customers'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    display_name = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'displayName': self.display_name,
+            'createdAt': self.created_at.isoformat() if self.created_at else None,
+            'updatedAt': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+
+class TaskType(db.Model):
+    """Task type (INCIDENT, CHANGE, etc.)"""
+    __tablename__ = 'task_types'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    code = db.Column(db.String(50), nullable=False, unique=True)
+    display_name = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'code': self.code,
+            'displayName': self.display_name
+        }
+
+
+class Technology(db.Model):
+    """Technology stack (Java, PostgreSQL, etc.)"""
+    __tablename__ = 'technologies'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    display_name = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'displayName': self.display_name
+        }
+
+
+class EvidenceType(db.Model):
+    """Evidence type classification"""
+    __tablename__ = 'evidence_types'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    display_name = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'displayName': self.display_name
+        }
+
+
+class TaskEvidence(db.Model):
+    """Many-to-many relationship between tasks and evidence"""
+    __tablename__ = 'task_evidence'
+    
+    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), primary_key=True, nullable=False)
+    evidence_id = db.Column(db.String(36), db.ForeignKey('evidence.id'), primary_key=True, nullable=False)
+    
+    def to_dict(self):
+        return {
+            'taskId': self.task_id,
+            'evidenceId': self.evidence_id
+        }
+
+
+class SystemComponent(db.Model):
+    """System component (server, database, service, etc.)"""
+    __tablename__ = 'system_components'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    system_id = db.Column(db.String(36), db.ForeignKey('systems.id'), nullable=False, index=True)
+    technology_id = db.Column(db.String(36), db.ForeignKey('technologies.id'), nullable=False)
+    display_name = db.Column(db.String(255), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'systemId': self.system_id,
+            'technologyId': self.technology_id,
+            'displayName': self.display_name,
+            'updatedAt': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+
+class SystemTechnology(db.Model):
+    """Many-to-many relationship between systems and technologies"""
+    __tablename__ = 'system_technologies'
+    
+    system_id = db.Column(db.String(36), db.ForeignKey('systems.id'), primary_key=True, nullable=False)
+    technology_id = db.Column(db.String(36), db.ForeignKey('technologies.id'), primary_key=True, nullable=False)
+    
+    def to_dict(self):
+        return {
+            'systemId': self.system_id,
+            'technologyId': self.technology_id
+        }
+
+
+class Assessment(db.Model):
+    """Assessment/evaluation of a task"""
+    __tablename__ = 'assessments'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False, index=True)
+    content = db.Column(db.Text, nullable=False)
+    creation_source = db.Column(db.String(50), nullable=False)
+    confirmed_by_collaborator_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'taskId': self.task_id,
+            'content': self.content,
+            'createdAt': self.created_at.isoformat() if self.created_at else None
+        }
+
+
+class SourceSystemIdentifier(db.Model):
+    """Source system integration identifiers"""
+    __tablename__ = 'source_system_identifiers'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    system_id = db.Column(db.String(36), db.ForeignKey('systems.id'), nullable=False)
+    integration_id = db.Column(db.String(36), db.ForeignKey('integrations.id'), nullable=False)
+    source_code = db.Column(db.String(255), nullable=False)
+    source_name = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'systemId': self.system_id,
+            'integrationId': self.integration_id,
+            'sourceCode': self.source_code,
+            'sourceName': self.source_name
+        }
+
+
+class Integration(db.Model):
+    """External system integration"""
+    __tablename__ = 'integrations'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name = db.Column(db.String(200), nullable=False)
+    connection_type = db.Column(db.String(50), nullable=False)
+    endpoint = db.Column(db.Text, nullable=False)
+    config_json = db.Column(db.JSON)
+    credential_ref = db.Column(db.String(500))
+    status = db.Column(db.String(20), nullable=False, default='ACTIVE')
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_by_user_id = db.Column(db.String(36), db.ForeignKey('users.id'), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'name': self.name,
+            'connectionType': self.connection_type,
+            'status': self.status
+        }
+
+
+class SyncRun(db.Model):
+    """Synchronization run"""
+    __tablename__ = 'sync_runs'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    integration_id = db.Column(db.String(36), db.ForeignKey('integrations.id'), nullable=False)
+    status = db.Column(db.String(30), nullable=False)
+    started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ended_at = db.Column(db.DateTime)
+    records_read = db.Column(db.BigInteger, nullable=False, default=0)
+    records_imported = db.Column(db.BigInteger, nullable=False, default=0)
+    records_skipped = db.Column(db.BigInteger, nullable=False, default=0)
+    error_count = db.Column(db.BigInteger, nullable=False, default=0)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'integrationId': self.integration_id,
+            'status': self.status,
+            'startedAt': self.started_at.isoformat() if self.started_at else None
+        }
+
+
+class SyncError(db.Model):
+    """Synchronization error"""
+    __tablename__ = 'sync_errors'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    sync_run_id = db.Column(db.String(36), db.ForeignKey('sync_runs.id'), nullable=False)
+    error_type = db.Column(db.String(100), nullable=False)
+    source_record_reference = db.Column(db.String(500))
+    error_details = db.Column(db.Text, nullable=False)
+    system_id = db.Column(db.String(36), db.ForeignKey('systems.id'))
+    customer_id = db.Column(db.String(36), db.ForeignKey('customers.id'))
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'syncRunId': self.sync_run_id,
+            'errorType': self.error_type,
+            'errorDetails': self.error_details,
+            'createdAt': self.created_at.isoformat() if self.created_at else None
+        }
+
+
+class ObservedEvent(db.Model):
+    """Observed event in system"""
+    __tablename__ = 'observed_events'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    evidence_excerpt_id = db.Column(db.String(36), db.ForeignKey('evidence_excerpts.id'), nullable=False)
+    component_id = db.Column(db.String(36), db.ForeignKey('system_components.id'))
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'evidenceExcerptId': self.evidence_excerpt_id,
+            'componentId': self.component_id
+        }
+
+
+class EventChain(db.Model):
+    """Event chain for incident"""
+    __tablename__ = 'event_chains'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False)
+    suspected_start_event_id = db.Column(db.String(36), db.ForeignKey('observed_events.id'))
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'taskId': self.task_id,
+            'suspectedStartEventId': self.suspected_start_event_id
+        }
+
+
+class EventChainDetail(db.Model):
+    """Event chain detail"""
+    __tablename__ = 'event_chain_details'
+    
+    event_chain_id = db.Column(db.String(36), db.ForeignKey('event_chains.id'), primary_key=True, nullable=False)
+    observed_event_id = db.Column(db.String(36), db.ForeignKey('observed_events.id'), primary_key=True, nullable=False)
+    sequence_number = db.Column(db.Integer, nullable=False)
+    
+    def to_dict(self):
+        return {
+            'eventChainId': self.event_chain_id,
+            'observedEventId': self.observed_event_id,
+            'sequenceNumber': self.sequence_number
+        }
+
+
+class AssessmentEvent(db.Model):
+    """Assessment event relationship"""
+    __tablename__ = 'assessment_events'
+    
+    assessment_id = db.Column(db.String(36), db.ForeignKey('assessments.id'), primary_key=True, nullable=False)
+    observed_event_id = db.Column(db.String(36), db.ForeignKey('observed_events.id'), primary_key=True, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'assessmentId': self.assessment_id,
+            'observedEventId': self.observed_event_id
+        }
+
+
+class ComponentDependency(db.Model):
+    """Component dependency mapping"""
+    __tablename__ = 'component_dependencies'
+    
+    source_component_id = db.Column(db.String(36), db.ForeignKey('system_components.id'), primary_key=True, nullable=False)
+    target_component_id = db.Column(db.String(36), db.ForeignKey('system_components.id'), primary_key=True, nullable=False)
+    
+    def to_dict(self):
+        return {
+            'sourceComponentId': self.source_component_id,
+            'targetComponentId': self.target_component_id
+        }
+
+
+class InvestigationCheck(db.Model):
+    """Investigation check"""
+    __tablename__ = 'investigation_checks'
+    
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    task_id = db.Column(db.String(36), db.ForeignKey('tasks.id'), nullable=False)
+    l1_work_item_id = db.Column(db.String(36), db.ForeignKey('l1_work_items.id'))
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'taskId': self.task_id,
+            'l1WorkItemId': self.l1_work_item_id
         }

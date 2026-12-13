@@ -1,12 +1,12 @@
 """
 Evidence APIs (MVP05-06, MVP18)
-GET /api/v1/tasks/{taskId}/evidences - List evidences for task (MVP05)
-GET /api/v1/evidences/{evidenceId} - Evidence detail (MVP06)
-POST /api/v1/tasks/{taskId}/evidences/upload - Upload evidence (MVP18)
+GET /api/v1/tasks/{taskId}/evidence - List evidence for task (MVP05)
+GET /api/v1/evidence/{evidenceId} - Evidence detail (MVP06)
+POST /api/v1/tasks/{taskId}/evidence/upload - Upload evidence (MVP18)
 """
 from flask import Blueprint, request, jsonify
 from werkzeug.utils import secure_filename
-from models import db, Task, Evidence, System, User
+from models import db, Task, Evidence, System, User, TaskEvidence, Customer
 from auth import token_required, permission_required, check_system_access
 from utils import (
     success_response, error_response, list_response,
@@ -37,16 +37,16 @@ Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 
 
 # ============================================================================
-# MVP05: GET /api/v1/tasks/{taskId}/evidences - List evidences
+# MVP05: GET /api/v1/tasks/{taskId}/evidence - List evidence
 # ============================================================================
 
-@evidence_bp.route('/tasks/<task_id>/evidences', methods=['GET'])
+@evidence_bp.route('/tasks/<task_id>/evidence', methods=['GET'])
 @token_required
 @permission_required('evidence.read')
-def get_evidences_list(current_user, task_id):
+def get_evidence_list(current_user, task_id):
     """
-    List all evidences for a task
-    Supports pagination and filtering (evidenceType, source)
+    List all evidence for a task
+    Supports pagination and filtering (evidenceTypeId, source)
     """
     try:
         # Get task
@@ -62,13 +62,15 @@ def get_evidences_list(current_user, task_id):
         # Get pagination params
         page, per_page, offset = get_pagination_params()
         
-        # Build query with filters
-        query = Evidence.query.filter_by(task_id=task_id)
+        # Build query using many-to-many relationship through TaskEvidence
+        query = db.session.query(Evidence).join(
+            TaskEvidence, TaskEvidence.evidence_id == Evidence.id
+        ).filter(TaskEvidence.task_id == task_id)
         
-        # Filter by evidenceType if provided
-        evidence_type = request.args.get('evidenceType')
-        if evidence_type:
-            query = query.filter_by(evidence_type=evidence_type)
+        # Filter by evidenceTypeId if provided
+        evidence_type_id = request.args.get('evidenceTypeId')
+        if evidence_type_id:
+            query = query.filter_by(evidence_type_id=evidence_type_id)
         
         # Filter by source if provided
         source = request.args.get('source')
@@ -81,8 +83,8 @@ def get_evidences_list(current_user, task_id):
         
         if sort_by == 'createdAt':
             sort_by = 'created_at'
-        elif sort_by == 'fileName':
-            sort_by = 'file_name'
+        elif sort_by == 'displayName':
+            sort_by = 'display_name'
         elif sort_by == 'fileSizeBytes':
             sort_by = 'file_size_bytes'
         
@@ -111,10 +113,10 @@ def get_evidences_list(current_user, task_id):
 
 
 # ============================================================================
-# MVP06: GET /api/v1/evidences/{evidenceId} - Get evidence detail
+# MVP06: GET /api/v1/evidence/{evidenceId} - Get evidence detail
 # ============================================================================
 
-@evidence_bp.route('/evidences/<evidence_id>', methods=['GET'])
+@evidence_bp.route('/evidence/<evidence_id>', methods=['GET'])
 @token_required
 @permission_required('evidence.read')
 def get_evidence_detail(current_user, evidence_id):
@@ -128,13 +130,8 @@ def get_evidence_detail(current_user, evidence_id):
         if not evidence:
             return not_found(f'Evidence {evidence_id} not found')
         
-        # Get task to check system access
-        task = Task.query.filter_by(id=evidence.task_id).first()
-        if not task:
-            return not_found(f'Evidence {evidence_id} not found')
-        
-        # Check system access - return 404 if unauthorized (security masking)
-        has_access, error_resp = check_system_access(current_user, task.system_id)
+        # Check system access through evidence.system_id
+        has_access, error_resp = check_system_access(current_user, evidence.system_id)
         if not has_access:
             return not_found(f'Evidence {evidence_id} not found')
         
@@ -164,10 +161,10 @@ def get_evidence_detail(current_user, evidence_id):
 
 
 # ============================================================================
-# MVP18: POST /api/v1/tasks/{taskId}/evidences/upload - Upload evidence
+# MVP18: POST /api/v1/tasks/{taskId}/evidence/upload - Upload evidence
 # ============================================================================
 
-@evidence_bp.route('/tasks/<task_id>/evidences/upload', methods=['POST'])
+@evidence_bp.route('/tasks/<task_id>/evidence/upload', methods=['POST'])
 @token_required
 @permission_required('evidence.upload')
 def upload_evidence(current_user, task_id):
@@ -206,14 +203,13 @@ def upload_evidence(current_user, task_id):
             return validation_error('No file selected')
         
         # Get form data
-        evidence_type = request.form.get('evidenceType', 'file')
-        file_name = request.form.get('fileName') or secure_filename(file.filename)
+        evidence_type_id = request.form.get('evidenceTypeId')
+        display_name = request.form.get('displayName') or secure_filename(file.filename)
         content = request.form.get('content', '')
         
-        # Validate evidenceType
-        valid_types = ['log', 'screenshot', 'file', 'network_capture']
-        if evidence_type not in valid_types:
-            return validation_error(f'Invalid evidenceType. Must be one of: {", ".join(valid_types)}')
+        # Validate evidenceTypeId
+        if not evidence_type_id:
+            return validation_error('Missing required field: evidenceTypeId')
         
         # Read file data
         file_data = file.read()
@@ -227,14 +223,14 @@ def upload_evidence(current_user, task_id):
                 413,
             )
         
-        # Compute SHA256 hash
-        sha256_hash = hashlib.sha256(file_data).hexdigest()
+        # Compute SHA256 checksum
+        sha256_checksum = hashlib.sha256(file_data).hexdigest()
         
         # Get MIME type
         mime_type = file.content_type or 'application/octet-stream'
         
         # Save file to disk
-        file_path = os.path.join(UPLOAD_DIR, task_id, sha256_hash)
+        file_path = os.path.join(UPLOAD_DIR, task_id, sha256_checksum)
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         
         try:
@@ -246,33 +242,41 @@ def upload_evidence(current_user, task_id):
         
         # Create evidence record
         evidence = Evidence(
-            task_id=task_id,
+            system_id=task.system_id,
+            evidence_type_id=evidence_type_id,
             content=content,
-            evidence_type=evidence_type,
-            file_name=file_name,
+            display_name=display_name,
             file_path=file_path,
             file_size_bytes=file_size,
             mime_type=mime_type,
-            sha256_hash=sha256_hash,
+            sha256_checksum=sha256_checksum,
             source='manual',
-            upload_verified=True,  # Manual uploads are pre-verified
+            collected_by_user_id=current_user.id,
             created_at=datetime.utcnow(),
             updated_at=datetime.utcnow()
         )
         
         db.session.add(evidence)
+        db.session.flush()  # Get the evidence ID
+        
+        # Create task_evidence link
+        task_evidence = TaskEvidence(
+            task_id=task_id,
+            evidence_id=evidence.id
+        )
+        db.session.add(task_evidence)
         db.session.commit()
         
         # Response data
         response_data = {
             'evidenceId': evidence.id,
             'taskId': task_id,
-            'fileName': file_name,
+            'systemId': task.system_id,
+            'displayName': display_name,
             'fileSizeBytes': file_size,
             'mimeType': mime_type,
-            'sha256Hash': sha256_hash,
-            'evidenceType': evidence_type,
-            'uploadVerified': True,
+            'sha256Checksum': sha256_checksum,
+            'evidenceTypeId': evidence_type_id,
             'uploadedAt': datetime.utcnow().isoformat() + 'Z'
         }
         
